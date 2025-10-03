@@ -1,0 +1,47 @@
+{
+  "marginLeft": 6,
+  "marginTop": 2,
+  "pageHeight": 31,
+  "pageWidth": 136,
+  "page_end": "Form Feed",
+  "positions": {
+    "account_number": {
+      "x": 37,
+      "y": 15
+    },
+    "amount": {
+      "x": 103,
+      "y": 2
+    },
+    "amount_text": {
+      "x": 9,
+      "y": 5
+    },
+    "date": {
+      "x": 14,
+      "y": 2
+    },
+    "payee": {
+      "x": 14,
+      "y": 4
+    },
+    "poliza_columns": {
+      "cuenta": {
+        "x": 5
+      },
+      "debe": {
+        "x": 85
+      },
+      "desc": {
+        "x": 17
+      },
+      "haber": {
+        "x": 105
+      }
+    },
+    "poliza_spacing": 1,
+    "poliza_start": {
+      "y": 18
+    }
+  }
+}

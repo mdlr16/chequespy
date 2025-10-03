@@ -1,0 +1,6 @@
+{
+  "baudrate": 9600,
+  "connection_type": "USB",
+  "port": "COM1",
+  "printer_name": "EPSON LX-350"
+}
