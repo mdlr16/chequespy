@@ -5,6 +5,8 @@ import os
 import win32print
 import serial  # Necesario para conexiones COM
 import logging
+import sys
+
 
 # Configura el log para mostrar mensajes en la consola
 logging.basicConfig(level=logging.DEBUG)
@@ -16,10 +18,20 @@ printer_format = Blueprint('printer_format', __name__)
 
 class CheckFormatter:
     def __init__(self):
+        # Calcular la carpeta de configuración de la misma forma que en app.py
+        if getattr(sys, 'frozen', False):
+            # En un ejecutable, usar %LOCALAPPDATA%\cheques (u otra ruta per-usuario)
+            base_config = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+            config_dir = os.path.join(base_config, 'cheques')
+        else:
+            # En desarrollo, usar api/config dentro del proyecto
+            config_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config')
+
         # Ruta del archivo de configuración de formato y de impresora
-        self.format_config_path = 'config/printer_format.json'
-        self.printer_config_path = 'config/printer.json'
-        
+        self.format_config_path  = os.path.join(config_dir, 'printer_format.json')
+        self.printer_config_path = os.path.join(config_dir, 'printer.json')
+
+        # Cargar formato e impresora
         self.load_format()
         self.load_printer_config()
     

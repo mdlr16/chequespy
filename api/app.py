@@ -1,8 +1,11 @@
-#ruta cheques/api/app.py
-from flask import Flask, request, jsonify
+# ruta cheques/api/app.py
+from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 import json
 import os
+import sys
+import shutil
+import webbrowser
 import win32print
 import mysql.connector
 from datetime import datetime
@@ -13,9 +16,75 @@ from babel.dates import format_date
 from num2words import num2words  # Para convertir el monto a texto
 
 
-app = Flask(__name__)
+logging.basicConfig(level=logging.INFO)
 
-# Una sola configuración CORS para toda la app
+
+def resource_path(relative_path):
+    """
+    Devuelve la ruta absoluta al recurso, ya sea durante el desarrollo
+    o cuando está empaquetado con PyInstaller.
+    """
+    base_path = getattr(sys, '_MEIPASS', os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(base_path, relative_path)
+
+# -------------------- Configuración de archivos --------------------
+
+# Directorio donde están las plantillas de config empaquetadas
+CONFIG_TEMPLATE_DIR = resource_path(os.path.join('api', 'config'))
+
+# Determinar un directorio de escritura para los JSON de configuración:
+
+if getattr(sys, 'frozen', False):
+    # Si estamos en un ejecutable, usar una carpeta en el perfil del usuario (escribible)
+    # En Windows LOCALAPPDATA suele ser algo como C:\Users\<usuario>\AppData\Local
+    base_config = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    CONFIG_DIR = os.path.join(base_config, 'cheques')
+    logging.info(f"CONFIG_DIR = {CONFIG_DIR}")
+else:
+    # En desarrollo, usar api/config dentro del proyecto
+    CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config')
+
+
+    logging.info(f"CONFIG_DIR = {CONFIG_DIR}")
+
+
+# Crear la carpeta de configuración si no existe
+os.makedirs(CONFIG_DIR, exist_ok=True)
+
+
+
+
+# Copiar los archivos de plantilla la primera vez
+for filename in ('printer.json', 'database.json'):
+    dest = os.path.join(CONFIG_DIR, filename)
+    if not os.path.exists(dest):
+        src = os.path.join(CONFIG_TEMPLATE_DIR, filename)
+        try:
+            shutil.copyfile(src, dest)
+        except Exception:
+            # Si no existe plantilla (p. ej. en modo desarrollo), crea un JSON vacío
+            with open(dest, 'w') as f:
+                json.dump({}, f)
+
+# Rutas que usará la aplicación para leer/escribir
+PRINTER_CONFIG_PATH = os.path.join(CONFIG_DIR, 'printer.json')
+DB_CONFIG_PATH      = os.path.join(CONFIG_DIR, 'database.json')
+
+# Ruta del frontend compilado
+FRONTEND_DIST = resource_path(os.path.join('frontend', 'dist'))
+
+logging.info(f"Sirviendo el frontend desde: {FRONTEND_DIST}")
+
+# -------------------- Inicialización de Flask --------------------
+
+# Crear la aplicación Flask e indicar la carpeta de archivos estáticos
+app = Flask(
+    __name__,
+    static_folder=FRONTEND_DIST,
+    static_url_path=''
+)
+
+# Configuración CORS para toda la app
 CORS(app, 
     resources={
         r"/*": {
@@ -29,7 +98,7 @@ CORS(app,
 # Registrar blueprint antes del middleware
 app.register_blueprint(printer_format)
 
-# Un solo middleware para toda la app
+# Middleware para añadir cabeceras CORS
 @app.after_request
 def after_request(response):
     origin = request.headers.get('Origin')
@@ -40,12 +109,7 @@ def after_request(response):
     response.headers.set('Access-Control-Allow-Credentials', 'true')
     return response
 
-# Rutas de los archivos de configuración
-PRINTER_CONFIG_PATH = 'config/printer.json'
-DB_CONFIG_PATH = 'config/database.json'
-
-# Registra el blueprint de formato de impresora
-#app.register_blueprint(printer_format)
+# -------------------- Lógica de base de datos --------------------
 
 class DatabaseConnection:
     def __init__(self):
@@ -56,7 +120,6 @@ class DatabaseConnection:
     def connect(self):
         # Conectar a la base de datos
         return mysql.connector.connect(**self.config)
-
 
     def update_check_status(self, rowid):
         query = """
@@ -76,7 +139,6 @@ class DatabaseConnection:
             logging.error(f"Error actualizando estado del cheque: {e}")
             return False
             
-    
     def get_pending_checks(self):
         # Consultar los cheques pendientes con sus pólizas
         query = """
@@ -100,7 +162,6 @@ LEFT JOIN llx_cheque_polizas_det pd ON pd.fk_poliza = p.rowid
 LEFT JOIN llx_contab_cat_ctas ct ON ct.rowid = pd.cuenta
 WHERE c.estado = 'PENDIENTE'
 ORDER BY c.numero_cheque, pd.rowid;
-
         """
         try:
             connection = self.connect()
@@ -145,6 +206,8 @@ ORDER BY c.numero_cheque, pd.rowid;
             logging.error(f"Error al obtener los cheques: {e}")
             raise
 
+# -------------------- Rutas de API --------------------
+
 @app.route('/api/checks', methods=['GET'])
 def get_checks():
     try:
@@ -155,8 +218,6 @@ def get_checks():
         return jsonify({'error': str(e)}), 500
 
 @app.route('/api/print', methods=['POST'])
-
-
 @app.route('/api/print', methods=['POST'])
 def print_checks_endpoint():
     try:
@@ -182,9 +243,8 @@ def print_checks_endpoint():
         logging.error(f"Error en el endpoint de impresión de cheques: {e}")
         return jsonify({"success": False, "error": str(e)}), 500
 
+# -------------------- Funciones de impresión --------------------
 
-
-        
 def print_checks(checks):
     """Función para imprimir una lista de cheques."""
     try:
@@ -223,9 +283,7 @@ def print_checks(checks):
         logging.error(f"Error en la impresión de cheques: {e}")
         return {"success": False, "error": str(e)}
 
-
-from num2words import num2words  # Para convertir el monto a texto
-
+# Mapeo de campos
 def map_check_fields(check):
     logging.debug(f"Procesando cheque: {check}")
     
@@ -288,10 +346,7 @@ def map_check_fields(check):
     logging.debug(f"Datos mapeados finales: {result}")
     return result
 
-
-
-
-
+# Segunda versión de print_checks (se deja por compatibilidad con tu código original)
 def print_checks(checks):
     try:
         formatter = CheckFormatter()
@@ -334,12 +389,7 @@ def print_checks(checks):
         logging.error(f"Error en la impresión de cheques: {e}")
         return {"success": False, "error": str(e)}
 
-
-
-
-
-
-
+# -------------------- Endpoints de configuración --------------------
 
 @app.route('/api/printer/test', methods=['POST'])
 def test_printer():
@@ -414,5 +464,22 @@ def handle_options_requests():
         response.headers.add("Access-Control-Allow-Headers", "Content-Type")
         return response, 200
 
+# Ruta para servir el frontend compilado
+@app.route('/', defaults={'path': ''})
+@app.route('/<path:path>')
+def serve_frontend(path):
+    """
+    Devuelve archivos estáticos si existen o index.html en caso contrario.
+    Esto permite que React maneje sus propias rutas.
+    """
+    file_path = os.path.join(app.static_folder, path)
+    if path != '' and os.path.exists(file_path):
+        return send_from_directory(app.static_folder, path)
+    return send_from_directory(app.static_folder, 'index.html')
+
+# -------------------- Ejecución --------------------
+
 if __name__ == '__main__':
+    # Abrir automáticamente el navegador al iniciar
+    webbrowser.open('http://localhost:5000')
     app.run(debug=True, port=5000)
